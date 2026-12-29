@@ -36,21 +36,23 @@ omarchy plugin remove io.github.skedar.system-monitor
 ## What it does
 
 - Hover the bar icon to show the monitor balloon.
-- Updates CPU, memory, root-disk (`/`), network, and GPU telemetry every second while the balloon is visible.
-- Shows CPU/GPU usage and temperature, memory usage and used/total capacity, and root-disk usage and used/total capacity.
-- Detects Intel, AMD, and NVIDIA GPUs. Hybrid systems are displayed compactly, for example: `intel|nvidia`.
-- Shows `NET` only when an active default network route is available. `▼` is download and `▲` is upload; both values are live transfer rates sampled from the active interface.
-- Shows a network activity bar after sustained download traffic of at least 512 KiB/s; the percentage uses the active interface link speed when the system exposes it. Short, trivial page traffic does not show the bar.
+- Updates CPU, memory, root-disk (`/`), active network links, and GPU telemetry every second while the balloon is visible using real delta intervals (no blocking sleep).
+- Shows CPU usage and dedicated CPU package/core temperature (`coretemp`, `k10temp`, `zenpower`, `x86_pkg_temp`), memory usage (rounded `MemTotal - MemAvailable`), and root-disk usage.
+- Detects Intel, AMD, and NVIDIA GPUs with real system model names (`lspci` / `nvidia-smi`), without waking suspended discrete GPUs:
+  - Single GPU: displays that GPU with its real name and usage bar.
+  - Hybrid / multi-GPU with one GPU active: shows a unified bar for the active GPU and highlights its name in the Omarchy theme accent color (`GPU 1 | GPU 2`).
+  - Hybrid / multi-GPU with multiple GPUs active simultaneously: automatically splits into separate stacked rows (`GPU1:` on top, `GPU2:` below) and collapses back when one becomes idle.
+- Shows only connected, active network links (`ETH0`, `ETH1`, ... for Ethernet; `WIFI1`, `WIFI2`, ... for Wi-Fi), stacking multiple links automatically when active simultaneously and hiding disconnected links.
+- Displays live rounded transfer rates (`▼` download, `▲` upload) and a link-utilization activity bar during sustained downloads (>= 512 KiB/s), using real link speeds from sysfs (Ethernet) and `iw` (Wi-Fi).
 - Left-click the icon or balloon to open `btop` in Omarchy's floating, centered terminal window.
 - Right-click anywhere in the balloon to close it immediately.
-- Follows the active Omarchy theme automatically.
+- Works on horizontal and vertical Omarchy bars and follows the active Omarchy theme automatically.
 
 ## Compatibility and Deps
 
-- Omarchy >4.
+- Omarchy 4.5 / 4.6+ (Qt 6.12).
 - Linux systems with standard `/proc`, `/sys`, `df`, and `iproute2` telemetry sources.
-- NVIDIA utilization and temperature require `nvidia-smi`; the widget remains functional when it is unavailable.
-- Need btop installed to show full system monitor with left click.
+- Optional: `pciutils` (`lspci`) for full GPU model names, `iw` for Wi-Fi link speed, `nvidia-smi` for NVIDIA utilization/temperature, and `btop` for left-click launch.
 - No root access, external service, or second Quickshell instance is required.
 
 ## Support
