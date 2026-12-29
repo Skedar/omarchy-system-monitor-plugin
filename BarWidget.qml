@@ -37,6 +37,16 @@ BarWidget {
   property var prevNetCounters: ({})
   property var netSustainedSamples: ({})
 
+  // Streaming & supervision limits for the stats collector process.
+  readonly property int maxStatsLines: 64
+  readonly property int maxStatsBytes: 8192
+  readonly property int maxLineBytes: 512
+  readonly property int processDeadlineMs: 2500
+  property var pendingStatsLines: []
+  property int pendingStatsBytes: 0
+  property bool statsStreamFailed: false
+  property bool statsTimedOut: false
+
   readonly property bool opened: popupOpen
   readonly property color contentForeground: Commons.Color.popups.text
   readonly property string contentFontFamily: root.bar ? root.bar.fontFamily : Style.font.family
@@ -106,7 +116,13 @@ BarWidget {
   }
 
   function refresh() {
-    if (!statsProcess.running) statsProcess.running = true
+    if (statsProcess.running) return
+    pendingStatsLines = []
+    pendingStatsBytes = 0
+    statsStreamFailed = false
+    statsTimedOut = false
+    statsProcess.running = true
+    processDeadlineTimer.restart()
   }
 
   function resetBaselines() {
@@ -121,6 +137,17 @@ BarWidget {
     netSustainedSamples = ({})
   }
 
+  function stopCollector() {
+    processDeadlineTimer.stop()
+    processKillTimer.stop()
+    pendingStatsLines = []
+    pendingStatsBytes = 0
+    if (statsProcess.running) {
+      statsProcess.signal(15)
+      statsProcess.running = false
+    }
+  }
+
   function open() {
     if (!popupOpen) {
       popupOpen = true
@@ -131,7 +158,15 @@ BarWidget {
   function close() {
     popupOpen = false
     primerTimer.stop()
+    stopCollector()
     resetBaselines()
+  }
+
+  Component.onDestruction: {
+    primerTimer.stop()
+    pollTimer.stop()
+    closeTimer.stop()
+    stopCollector()
   }
 
   function toggle() {
@@ -148,34 +183,48 @@ BarWidget {
     if (root.bar) root.bar.run("omarchy-launch-or-focus-tui btop")
   }
 
-  function parseStats(raw) {
-    const lines = String(raw || "").slice(0, 8192).trim().split("\n")
+  function parseStats(inputLines) {
+    const lines = Array.isArray(inputLines)
+      ? inputLines
+      : String(inputLines || "").slice(0, maxStatsBytes).trim().split("\n")
 
     let sampleTs = 0
+    let hasCpu = false
     let sampleCpuTotal = -1
     let sampleCpuIdle = -1
     let sampleCpuTemp = -1
+    let hasMem = false
+    let sampleMemUsage = 0
+    let sampleMemUsed = 0
+    let sampleMemTotal = 0
+    let hasDisk = false
+    let sampleDiskUsage = 0
+    let sampleDiskUsed = 0
+    let sampleDiskTotal = 0
     const rawGpus = []
     const rawNets = []
 
-    for (let i = 0; i < lines.length; i += 1) {
-      const fields = lines[i].split("|")
+    for (let i = 0; i < lines.length && i < maxStatsLines; i += 1) {
+      const fields = String(lines[i] || "").split("|")
       if (fields.length < 2) continue
 
       if (fields[0] === "TS" && fields.length >= 2) {
         sampleTs = parseNumber(fields[1], 0)
       } else if (fields[0] === "CPU" && fields.length >= 4) {
+        hasCpu = true
         sampleCpuTotal = parseNumber(fields[1], -1)
         sampleCpuIdle = parseNumber(fields[2], -1)
         sampleCpuTemp = Math.max(parseInteger(fields[3], 0), 0)
       } else if (fields[0] === "MEM" && fields.length >= 4) {
-        memoryUsage = clamp(parseInteger(fields[1], 0), 0, 100)
-        memoryUsedBytes = Math.max(parseNumber(fields[2], 0), 0)
-        memoryTotalBytes = Math.max(parseNumber(fields[3], 0), 0)
+        hasMem = true
+        sampleMemUsage = clamp(parseInteger(fields[1], 0), 0, 100)
+        sampleMemUsed = Math.max(parseNumber(fields[2], 0), 0)
+        sampleMemTotal = Math.max(parseNumber(fields[3], 0), 0)
       } else if (fields[0] === "DISK" && fields.length >= 4) {
-        diskUsage = clamp(parseInteger(fields[1], 0), 0, 100)
-        diskUsedBytes = Math.max(parseNumber(fields[2], 0), 0)
-        diskTotalBytes = Math.max(parseNumber(fields[3], 0), 0)
+        hasDisk = true
+        sampleDiskUsage = clamp(parseInteger(fields[1], 0), 0, 100)
+        sampleDiskUsed = Math.max(parseNumber(fields[2], 0), 0)
+        sampleDiskTotal = Math.max(parseNumber(fields[3], 0), 0)
       } else if (fields[0] === "GPU" && fields.length >= 10) {
         rawGpus.push({
           id: fields[1].trim().slice(0, 24),
@@ -198,6 +247,19 @@ BarWidget {
           speedMbps: Math.max(parseInteger(fields[6], 0), 0)
         })
       }
+    }
+
+    // Reject incomplete or corrupt frames and retain the last valid stats.
+    if (sampleTs <= 0 || !hasCpu || !hasMem) return
+
+    memoryUsage = sampleMemUsage
+    memoryUsedBytes = sampleMemUsed
+    memoryTotalBytes = sampleMemTotal
+
+    if (hasDisk) {
+      diskUsage = sampleDiskUsage
+      diskUsedBytes = sampleDiskUsed
+      diskTotalBytes = sampleDiskTotal
     }
 
     const deltaMs = hasBaseline && sampleTs > prevTimestampMs
@@ -330,9 +392,61 @@ BarWidget {
   Process {
     id: statsProcess
     command: ["bash", root.collectorPath]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.parseStats(text)
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (root.statsStreamFailed || root.statsTimedOut) return
+        const text = String(line || "")
+        if (text.length > root.maxLineBytes
+            || root.pendingStatsLines.length >= root.maxStatsLines
+            || root.pendingStatsBytes + text.length > root.maxStatsBytes) {
+          root.statsStreamFailed = true
+          root.pendingStatsLines = []
+          root.pendingStatsBytes = 0
+          statsProcess.signal(15)
+          statsProcess.running = false
+          return
+        }
+        root.pendingStatsLines.push(text)
+        root.pendingStatsBytes += text.length
+      }
+    }
+    onExited: function(exitCode) {
+      processDeadlineTimer.stop()
+      processKillTimer.stop()
+      const lines = root.pendingStatsLines
+      const ok = exitCode === 0
+        && !root.statsStreamFailed
+        && !root.statsTimedOut
+        && lines.length > 0
+      root.pendingStatsLines = []
+      root.pendingStatsBytes = 0
+      if (ok) root.parseStats(lines)
+    }
+  }
+
+  Timer {
+    id: processDeadlineTimer
+    interval: root.processDeadlineMs
+    repeat: false
+    onTriggered: {
+      if (!statsProcess.running) return
+      root.statsTimedOut = true
+      root.pendingStatsLines = []
+      root.pendingStatsBytes = 0
+      statsProcess.signal(15)
+      statsProcess.running = false
+      processKillTimer.restart()
+    }
+  }
+
+  Timer {
+    id: processKillTimer
+    interval: 500
+    repeat: false
+    onTriggered: {
+      if (!statsProcess.running) return
+      statsProcess.signal(9)
+      statsProcess.running = false
     }
   }
 

@@ -3,6 +3,19 @@
 set -u
 shopt -s nullglob
 
+HAS_TIMEOUT=0
+command -v timeout >/dev/null 2>&1 && HAS_TIMEOUT=1
+
+run_bounded() {
+  local secs="$1"
+  shift
+  if [ "$HAS_TIMEOUT" -eq 1 ]; then
+    timeout -k 0.5 "$secs" "$@"
+  else
+    "$@"
+  fi
+}
+
 # Monotonic timestamp in milliseconds for accurate delta calculations in QML.
 awk '{ printf "TS|%d\n", $1 * 1000 }' /proc/uptime 2>/dev/null || printf 'TS|0\n'
 
@@ -124,7 +137,7 @@ printf 'MEM|%s|%s|%s\n' "$mem_percent" "$((mem_used * 1024))" "$((mem_total * 10
 # ---------------------------------------------------------------------------
 # Root Disk (/)
 # ---------------------------------------------------------------------------
-df -P -B1 / 2>/dev/null | awk 'NR == 2 {
+run_bounded 1 df -P -B1 / 2>/dev/null | awk 'NR == 2 {
   gsub(/%/, "", $5)
   printf "DISK|%d|%s|%s\n", $5 + 0, $3, $2
 }'
@@ -144,7 +157,7 @@ clean_gpu_name() {
 
   local raw=""
   if [ -n "$pci_slot" ] && command -v lspci >/dev/null 2>&1; then
-    raw=$(lspci -s "$pci_slot" 2>/dev/null | sed -E 's/^[^:]+: //; s/ \(rev [^)]+\)$//')
+    raw=$(run_bounded 1 lspci -s "$pci_slot" 2>/dev/null | head -n 1 | sed -E 's/^[^:]+: //; s/ \(rev [^)]+\)$//')
   fi
 
   local model=""
@@ -260,7 +273,7 @@ if [ "$need_nvidia_smi" -eq 1 ] && command -v nvidia-smi >/dev/null 2>&1; then
     nv_usage_map["$nv_short"]="${nv_util:--1}"
     nv_temp_map["$nv_short"]="${nv_temp:-0}"
     [ -n "$nv_idx" ] && nv_idx_to_pci["$nv_idx"]="$nv_short"
-  done < <(nvidia-smi --query-gpu=index,pci.bus_id,name,utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>/dev/null)
+  done < <(run_bounded 1.5 nvidia-smi --query-gpu=index,pci.bus_id,name,utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n 16)
 
   while read -r p_gpu p_pid _; do
     case "$p_gpu" in ''|\#*|*[!0-9]*) continue ;; esac
@@ -268,7 +281,7 @@ if [ "$need_nvidia_smi" -eq 1 ] && command -v nvidia-smi >/dev/null 2>&1; then
       p_short="${nv_idx_to_pci[$p_gpu]:-}"
       [ -n "$p_short" ] && nv_proc_map["$p_short"]=1
     fi
-  done < <(nvidia-smi pmon -c 1 2>/dev/null)
+  done < <(run_bounded 1.5 nvidia-smi pmon -c 1 2>/dev/null | head -n 64)
 fi
 
 declare -a gpu_lines=()
@@ -394,7 +407,7 @@ while read -r def_dev; do
     default_rank["$def_dev"]=$rank_counter
     rank_counter=$((rank_counter + 1))
   fi
-done < <(ip route show default 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); break } }')
+done < <(run_bounded 1 ip route show default 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); break } }' | head -n 16)
 
 declare -a net_candidates=()
 for net_dir in /sys/class/net/*; do
@@ -410,7 +423,7 @@ for net_dir in /sys/class/net/*; do
     [ "$carrier" = "1" ] || continue
   fi
   # Must have an active global IPv4/IPv6 address
-  if [ -z "$(ip -o addr show dev "$dev" scope global 2>/dev/null)" ]; then
+  if [ -z "$(run_bounded 1 ip -o addr show dev "$dev" scope global 2>/dev/null | head -n 1)" ]; then
     continue
   fi
 
@@ -434,7 +447,7 @@ if [ "${#net_candidates[@]}" -eq 0 ]; then
     [ -r "$net_dir/operstate" ] || continue
     IFS= read -r oper < "$net_dir/operstate"
     [ "$oper" = "down" ] && continue
-    if [ -n "$(ip -o addr show dev "$def_dev" scope global 2>/dev/null)" ]; then
+    if [ -n "$(run_bounded 1 ip -o addr show dev "$def_dev" scope global 2>/dev/null | head -n 1)" ]; then
       net_candidates+=("${default_rank[$def_dev]}|3|${def_dev}|net")
     fi
   done
@@ -471,7 +484,7 @@ if [ "${#net_candidates[@]}" -gt 0 ]; then
     speed_mbps=0
     if [ "$nkind" = "wifi" ]; then
       if command -v iw >/dev/null 2>&1; then
-        speed_mbps=$(iw dev "$dev" link 2>/dev/null | awk '/rx bitrate:/ { printf "%d", $3 + 0.5; exit }')
+        speed_mbps=$(run_bounded 1 iw dev "$dev" link 2>/dev/null | awk '/rx bitrate:/ { printf "%d", $3 + 0.5; exit }')
         case "$speed_mbps" in *[!0-9]*|'') speed_mbps=0 ;; esac
       fi
       if [ "$wifi_total" -gt 1 ]; then
