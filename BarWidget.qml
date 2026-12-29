@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 BarWidget {
@@ -27,36 +29,36 @@ BarWidget {
   property int gpuTemperature: 0
 
   readonly property bool opened: popupOpen
-  readonly property color contentForeground: bar ? bar.foreground : Color.foreground
-  readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property color contentForeground: Commons.Color.popups.text
+  readonly property string contentFontFamily: root.bar ? root.bar.fontFamily : Style.font.family
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  implicitWidth: root.vertical ? root.barSize : button.implicitWidth
+  implicitHeight: root.vertical ? button.implicitHeight : root.barSize
 
   function clamp(value, minimum, maximum) {
     return Math.max(minimum, Math.min(maximum, value))
   }
 
   function parseInteger(value, fallback) {
-    var parsed = Number(value)
+    const parsed = Number(value)
     return isNaN(parsed) ? fallback : Math.round(parsed)
   }
 
   function parseNumber(value, fallback) {
-    var parsed = Number(value)
+    const parsed = Number(value)
     return isNaN(parsed) ? fallback : parsed
   }
 
   function formatBytes(bytes) {
-    var numeric = Math.max(0, Number(bytes) || 0)
-    var units = ["B", "K", "M", "G", "T", "P"]
-    var index = 0
+    let numeric = Math.max(0, Number(bytes) || 0)
+    const units = ["B", "K", "M", "G", "T", "P"]
+    let index = 0
     while (numeric >= 1024 && index < units.length - 1) {
       numeric /= 1024
       index += 1
     }
 
-    var rounded = numeric >= 100 || index === 0
+    const rounded = numeric >= 100 || index === 0
       ? Math.round(numeric).toString()
       : (Math.round(numeric * 10) / 10).toFixed(1).replace(/\.0$/, "")
     return rounded.replace(".", ",") + units[index]
@@ -97,10 +99,10 @@ BarWidget {
 
 
   function parseStats(raw) {
-    var lines = String(raw || "").trim().split("\n")
+    const lines = String(raw || "").slice(0, 4096).trim().split("\n")
 
-    for (var i = 0; i < lines.length; i += 1) {
-      var fields = lines[i].split("|")
+    for (let i = 0; i < lines.length; i += 1) {
+      const fields = lines[i].split("|")
       if (fields.length < 2) continue
 
       if (fields[0] === "CPU" && fields.length >= 3) {
@@ -123,7 +125,7 @@ BarWidget {
           ? sustainedDownloadSamples + 1
           : 0
       } else if (fields[0] === "GPU" && fields.length >= 4) {
-        gpuNames = fields[1].trim().replace(/,/g, "|")
+        gpuNames = fields[1].trim().replace(/,/g, "|").slice(0, 64)
         gpuUsage = clamp(parseInteger(fields[2], -1), -1, 100)
         gpuTemperature = Math.max(parseInteger(fields[3], 0), 0)
       }
@@ -237,7 +239,7 @@ BarWidget {
     owner: root
     triggerMode: "hover"
     open: root.popupOpen
-    contentWidth: Style.space(300)
+    contentWidth: popup.fittedContentWidth(Style.space(300))
     contentHeight: popup.fittedContentHeight(cardContent.implicitHeight)
 
     onContainsMouseChanged: {
@@ -267,6 +269,7 @@ BarWidget {
 
       Text {
         width: parent.width
+        textFormat: Text.PlainText
         text: "SYSTEM MONITOR"
         color: root.contentForeground
         horizontalAlignment: Text.AlignHCenter
@@ -328,13 +331,15 @@ BarWidget {
       width: parent.width
       Text {
         width: Style.space(18)
+        textFormat: Text.PlainText
         text: metric.icon
-        color: Color.accent
+        color: Commons.Color.accent
         font.family: root.contentFontFamily
         font.pixelSize: Style.font.body
       }
       Text {
         width: Style.space(48)
+        textFormat: Text.PlainText
         text: metric.label
         color: root.contentForeground
         font.family: root.contentFontFamily
@@ -348,6 +353,7 @@ BarWidget {
         Text {
           id: primaryText
           width: Style.space(44)
+          textFormat: Text.PlainText
           text: metric.primaryValue
           color: root.contentForeground
           horizontalAlignment: Text.AlignRight
@@ -357,6 +363,7 @@ BarWidget {
       }
       Text {
         width: parent.width - Style.space(114)
+        textFormat: Text.PlainText
         text: metric.detailValue
         color: root.contentForeground
         elide: Text.ElideRight
@@ -367,6 +374,7 @@ BarWidget {
     Text {
       visible: metric.subtitle !== ""
       width: parent.width
+      textFormat: Text.PlainText
       text: metric.subtitle
       color: root.contentForeground
       opacity: 0.48
@@ -384,8 +392,8 @@ BarWidget {
         width: parent.width * root.clamp(metric.percent, 0, 100) / 100
         height: parent.height
         radius: parent.radius
-        color: Color.accent
-        Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+        color: Commons.Color.accent
+        Behavior on width { NumberAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
       }
     }
   }
@@ -399,13 +407,15 @@ BarWidget {
       width: parent.width
       Text {
         width: Style.space(18)
+        textFormat: Text.PlainText
         text: "󰲝"
-        color: Color.accent
+        color: Commons.Color.accent
         font.family: root.contentFontFamily
         font.pixelSize: Style.font.body
       }
       Text {
         width: Style.space(48)
+        textFormat: Text.PlainText
         text: "NET:"
         color: root.contentForeground
         font.family: root.contentFontFamily
@@ -414,6 +424,7 @@ BarWidget {
       }
       Text {
         width: parent.width - Style.space(66)
+        textFormat: Text.PlainText
         text: (root.downloadActive ? root.networkUsage + "% - " : "")
           + root.formatRate(root.networkDownloadRate) + " ▼ | ▲ " + root.formatRate(root.networkUploadRate)
         color: root.contentForeground
@@ -432,8 +443,8 @@ BarWidget {
         width: parent.width * root.networkUsage / 100
         height: parent.height
         radius: parent.radius
-        color: Color.accent
-        Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+        color: Commons.Color.accent
+        Behavior on width { NumberAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
       }
     }
   }
