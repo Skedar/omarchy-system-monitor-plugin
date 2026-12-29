@@ -50,7 +50,8 @@ BarWidget {
   readonly property bool opened: popupOpen
   readonly property color contentForeground: Commons.Color.popups.text
   readonly property string contentFontFamily: root.bar ? root.bar.fontFamily : Style.font.family
-  readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collect-stats.sh").toString().replace(/^file:\/\//, ""))
+  readonly property string runnerPath: decodeURIComponent(Qt.resolvedUrl("run-bounded.py").toString().replace(/^file:\/\//, ""))
+  readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collect-stats.py").toString().replace(/^file:\/\//, ""))
   readonly property real baseLabelColWidth: strings.t("label.disk").length > 5 ? Style.space(58) : Style.space(52)
 
   Commons.Translations {
@@ -409,9 +410,24 @@ BarWidget {
     }
   }
 
+  // Outer safety watchdog slightly above run-bounded.py's internal deadline.
+  readonly property int outerDeadlineMs: processDeadlineMs + 1000
+
   Process {
     id: statsProcess
-    command: ["bash", root.collectorPath]
+    // run-bounded.py caps stdout bytes and enforces the deadline in its own
+    // process group BEFORE any bytes reach SplitParser, preventing unbounded
+    // line buffering in shell memory even if a probe emits newline-free output.
+    command: [
+      "python3",
+      "-B",
+      root.runnerPath,
+      String(root.maxStatsBytes),
+      String(root.processDeadlineMs),
+      "python3",
+      "-B",
+      root.collectorPath
+    ]
     environment: ({ LC_ALL: "C" })
     stdout: SplitParser {
       onRead: function(line) {
@@ -444,7 +460,7 @@ BarWidget {
 
   Timer {
     id: processDeadlineTimer
-    interval: root.processDeadlineMs
+    interval: root.outerDeadlineMs
     repeat: false
     onTriggered: {
       if (!statsProcess.running) return

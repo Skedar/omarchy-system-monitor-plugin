@@ -2,6 +2,15 @@
 
 All notable changes to **Simple System Monitor** (`io.github.skedar.simple-system-monitor`) are documented in this file.
 
+## [2.0.3] - 2026-12-29
+
+### Fixed
+- Added `run-bounded.py` (standard-library-only producer-side supervisor) to enforce the `8192 B` stdout byte cap and `2500 ms` process-group deadline **before** any bytes reach Quickshell's `SplitParser`, preventing unbounded line buffering in shell memory even if a probe emits newline-free output.
+- Masked `SIGINT`/`SIGTERM` around `Popen` and child reaping in `run-bounded.py` so cancelled runs cannot leak orphaned child process groups; on byte overflow, deadline expiry, or non-zero exit, `run-bounded.py` kills the entire child process group, emits zero bytes on stdout, and lets `BarWidget.qml` retain the last valid telemetry.
+
+### Changed
+- Replaced `collect-stats.sh` with a lightweight, standard-library-only `collect-stats.py` that reads `/proc`, `/sys`, and `os.statvfs("/")` directly without spawning ~20 shell subcommands per second, while still bounding optional external probes (`lspci`, `nvidia-smi`, `ip`, `iw`) with per-command timeouts and byte caps.
+
 ## [2.0.2] - 2026-12-29
 
 ### Fixed

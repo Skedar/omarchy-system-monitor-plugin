@@ -51,7 +51,7 @@ omarchy plugin remove io.github.skedar.simple-system-monitor
 ## Compatibility and Deps
 
 - Omarchy 4.5 / 4.6+ (Qt 6.12).
-- Linux systems with standard `/proc`, `/sys`, `df`, and `iproute2` telemetry sources.
+- Linux systems with standard `/proc`, `/sys`, `iproute2`, and `python3` (standard library only, used by `run-bounded.py` and `collect-stats.py` for low-overhead telemetry and producer-side stdout byte/deadline limits).
 - Optional: `pciutils` (`lspci`) for full GPU model names, `iw` for Wi-Fi link speed, `nvidia-smi` for NVIDIA utilization/temperature, and `btop` for left-click launch.
 - No root access, external service, or second Quickshell instance is required.
 
