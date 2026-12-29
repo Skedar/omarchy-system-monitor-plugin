@@ -41,8 +41,8 @@ omarchy plugin remove io.github.skedar.system-monitor
 - Detects Intel, AMD, and NVIDIA GPUs with real system model names (`lspci` / `nvidia-smi`), without waking suspended discrete GPUs:
   - Single GPU: displays that GPU with its real name and usage bar.
   - Hybrid / multi-GPU with one GPU active: shows a unified bar for the active GPU and highlights its name in the Omarchy theme accent color (`GPU 1 | GPU 2`).
-  - Hybrid / multi-GPU with multiple GPUs active simultaneously: automatically splits into separate stacked rows (`GPU1:` on top, `GPU2:` below) and collapses back when one becomes idle.
-- Shows only connected, active network links (`ETH0`, `ETH1`, ... for Ethernet; `WIFI1`, `WIFI2`, ... for Wi-Fi), stacking multiple links automatically when active simultaneously and hiding disconnected links.
+  - Hybrid / multi-GPU with multiple GPUs active simultaneously: automatically splits into separate stacked rows (`GPU-1:` on top, `GPU-2:` below) and collapses back when one becomes idle.
+- Shows only connected, active network links (`ETH` / `WIFI`, or `ETH-1`, `ETH-2` / `WIFI-1`, `WIFI-2` when multiple links of the same type are active simultaneously), hiding disconnected links.
 - Displays live rounded transfer rates (`▼` download, `▲` upload) and a link-utilization activity bar during sustained downloads (>= 512 KiB/s), using real link speeds from sysfs (Ethernet) and `iw` (Wi-Fi).
 - Left-click the icon or balloon to open `btop` in Omarchy's floating, centered terminal window.
 - Right-click anywhere in the balloon to close it immediately.

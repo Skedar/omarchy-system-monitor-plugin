@@ -441,10 +441,25 @@ if [ "${#net_candidates[@]}" -eq 0 ]; then
 fi
 
 if [ "${#net_candidates[@]}" -gt 0 ]; then
-  eth_idx=0
+  declare -a sorted_nets=()
+  eth_total=0
+  wifi_total=0
+  net_total=0
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    sorted_nets+=("$entry")
+    case "${entry##*|}" in
+      eth) eth_total=$((eth_total + 1)) ;;
+      wifi) wifi_total=$((wifi_total + 1)) ;;
+      *) net_total=$((net_total + 1)) ;;
+    esac
+  done < <(printf '%s\n' "${net_candidates[@]}" | sort -t'|' -k1,1n -k2,2n -k3,3)
+
+  eth_idx=1
   wifi_idx=1
   net_idx=1
-  while IFS='|' read -r _ _ dev nkind; do
+  for entry in "${sorted_nets[@]}"; do
+    IFS='|' read -r _ _ dev nkind <<< "$entry"
     net_dir="/sys/class/net/$dev"
     rx=0
     tx=0
@@ -459,20 +474,32 @@ if [ "${#net_candidates[@]}" -gt 0 ]; then
         speed_mbps=$(iw dev "$dev" link 2>/dev/null | awk '/rx bitrate:/ { printf "%d", $3 + 0.5; exit }')
         case "$speed_mbps" in *[!0-9]*|'') speed_mbps=0 ;; esac
       fi
-      nlabel="WIFI${wifi_idx}"
+      if [ "$wifi_total" -gt 1 ]; then
+        nlabel="WIFI-${wifi_idx}"
+      else
+        nlabel="WIFI"
+      fi
       wifi_idx=$((wifi_idx + 1))
     elif [ "$nkind" = "eth" ]; then
       if [ -r "$net_dir/speed" ]; then
         IFS= read -r raw_speed < "$net_dir/speed"
         case "$raw_speed" in *[!0-9]*|'') raw_speed=0 ;; *) speed_mbps=$raw_speed ;; esac
       fi
-      nlabel="ETH${eth_idx}"
+      if [ "$eth_total" -gt 1 ]; then
+        nlabel="ETH-${eth_idx}"
+      else
+        nlabel="ETH"
+      fi
       eth_idx=$((eth_idx + 1))
     else
-      nlabel="NET${net_idx}"
+      if [ "$net_total" -gt 1 ]; then
+        nlabel="NET-${net_idx}"
+      else
+        nlabel="NET"
+      fi
       net_idx=$((net_idx + 1))
     fi
 
     printf 'NET|%s|%s|%s|%s|%s|%s\n' "$dev" "$nkind" "$nlabel" "$rx" "$tx" "$speed_mbps"
-  done < <(printf '%s\n' "${net_candidates[@]}" | sort -t'|' -k1,1n -k2,2n -k3,3)
+  done
 fi

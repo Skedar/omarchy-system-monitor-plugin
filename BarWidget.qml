@@ -468,7 +468,7 @@ BarWidget {
           GpuRow {
             required property var modelData
             required property int index
-            label: "GPU" + (index + 1) + ":"
+            label: "GPU-" + (index + 1) + ":"
             usage: modelData ? modelData.usage : -1
             temperature: modelData ? modelData.temperature : 0
             gpuEntries: modelData ? [modelData] : []
@@ -476,7 +476,7 @@ BarWidget {
           }
         }
 
-        // Active network connections only (ETH0..N / WIFI1..N)
+        // Active network connections only (ETH/WIFI, or ETH-1/WIFI-1 when multiple)
         Repeater {
           model: root.netLinks
 
@@ -566,6 +566,7 @@ BarWidget {
     property int temperature: 0
     property var gpuEntries: []
     property string activeId: ""
+    readonly property real labelColWidth: label.length > 5 ? Style.space(58) : Style.space(52)
     width: parent ? parent.width : 0
     spacing: Style.space(4)
 
@@ -580,7 +581,7 @@ BarWidget {
         font.pixelSize: Style.font.body
       }
       Text {
-        width: Style.space(52)
+        width: gpuMetric.labelColWidth
         textFormat: Text.PlainText
         text: gpuMetric.label
         color: root.contentForeground
@@ -604,7 +605,7 @@ BarWidget {
         }
       }
       Text {
-        width: parent.width - Style.space(118)
+        width: parent.width - gpuMetric.labelColWidth - Style.space(66)
         textFormat: Text.PlainText
         text: gpuMetric.temperature > 0 ? gpuMetric.temperature + "°C" : "—"
         color: root.contentForeground
@@ -678,6 +679,7 @@ BarWidget {
     readonly property string linkIcon: !link ? "󰲝"
       : (link.kind === "wifi" ? "󰖩" : (link.kind === "eth" ? "󰈀" : "󰲝"))
     readonly property string linkLabel: link && link.label ? (link.label + ":") : "NET:"
+    readonly property real labelColWidth: linkLabel.length > 5 ? Style.space(62) : Style.space(52)
     readonly property bool activeBar: !!(link && link.downloadActive)
     readonly property int linkUsage: link ? root.clamp(link.usage, 0, 100) : 0
     readonly property real downRate: link ? link.downloadRate : 0
@@ -694,7 +696,7 @@ BarWidget {
         font.pixelSize: Style.font.body
       }
       Text {
-        width: Style.space(56)
+        width: networkMetric.labelColWidth
         textFormat: Text.PlainText
         text: networkMetric.linkLabel
         color: root.contentForeground
@@ -703,7 +705,7 @@ BarWidget {
         font.bold: true
       }
       Text {
-        width: parent.width - Style.space(74)
+        width: parent.width - networkMetric.labelColWidth - Style.space(18)
         textFormat: Text.PlainText
         text: (networkMetric.activeBar && networkMetric.linkUsage > 0 ? networkMetric.linkUsage + "% - " : "")
           + root.formatRate(networkMetric.downRate) + " ▼ | ▲ " + root.formatRate(networkMetric.upRate)
