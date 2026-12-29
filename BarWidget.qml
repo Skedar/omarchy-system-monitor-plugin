@@ -8,7 +8,7 @@ import qs.Ui
 
 BarWidget {
   id: root
-  moduleName: "io.github.skedar.system-monitor"
+  moduleName: "io.github.skedar.simple-system-monitor"
 
   property bool popupOpen: false
   property int cpuUsage: 0

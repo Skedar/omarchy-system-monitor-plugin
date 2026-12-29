@@ -23,14 +23,14 @@ omarchy-restart-shell
 ## Update
 
 ```sh
-omarchy plugin update io.github.skedar.system-monitor
+omarchy plugin update io.github.skedar.simple-system-monitor
 omarchy-restart-shell
 ```
 
 ## Remove
 
 ```sh
-omarchy plugin remove io.github.skedar.system-monitor
+omarchy plugin remove io.github.skedar.simple-system-monitor
 ```
 
 ## What it does

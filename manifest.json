@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "io.github.skedar.system-monitor",
+  "id": "io.github.skedar.simple-system-monitor",
   "name": "Simple System Monitor",
   "version": "2.0.0",
   "author": "Skedar",
