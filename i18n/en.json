@@ -1,0 +1,9 @@
+{
+  "tooltip": "System Monitor",
+  "title": "SYSTEM MONITOR",
+  "label.cpu": "CPU:",
+  "label.mem": "MEM:",
+  "label.disk": "DISK:",
+  "label.gpu": "GPU:",
+  "label.gpuIndexed": "GPU-%1:"
+}

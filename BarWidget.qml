@@ -50,7 +50,13 @@ BarWidget {
   readonly property bool opened: popupOpen
   readonly property color contentForeground: Commons.Color.popups.text
   readonly property string contentFontFamily: root.bar ? root.bar.fontFamily : Style.font.family
-  readonly property string collectorPath: Qt.resolvedUrl("collect-stats.sh").toString().replace(/^file:\/\//, "")
+  readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collect-stats.sh").toString().replace(/^file:\/\//, ""))
+  readonly property real baseLabelColWidth: strings.t("label.disk").length > 5 ? Style.space(58) : Style.space(52)
+
+  Commons.Translations {
+    id: strings
+    directory: Qt.resolvedUrl("i18n")
+  }
 
   // Display mode for GPUs:
   // - 0 GPUs: hidden
@@ -85,34 +91,37 @@ BarWidget {
     return isNaN(parsed) ? fallback : parsed
   }
 
-  function formatBytes(bytes) {
-    let numeric = Math.max(0, Number(bytes) || 0)
+  function formatScaled(numeric, wholeThreshold) {
     const units = ["B", "K", "M", "G", "T", "P"]
+    let value = Math.max(0, Number(numeric) || 0)
     let index = 0
-    while (numeric >= 1024 && index < units.length - 1) {
-      numeric /= 1024
+    while (value >= 1024 && index < units.length - 1) {
+      value /= 1024
       index += 1
     }
 
-    const rounded = numeric >= 100 || index === 0
-      ? Math.round(numeric).toString()
-      : (Math.round(numeric * 10) / 10).toFixed(1).replace(/\.0$/, "")
-    return rounded.replace(".", ",") + units[index]
+    const useWhole = value >= wholeThreshold || index === 0 || (Math.round(value * 10) % 10 === 0)
+    const formatted = useWhole
+      ? Commons.I18n.formatNumber(Math.round(value), 0)
+      : Commons.I18n.formatNumber(value, 1)
+    return formatted + units[index]
+  }
+
+  function formatBytes(bytes) {
+    return formatScaled(bytes, 100)
   }
 
   function formatRate(bytesPerSecond) {
-    let numeric = Math.max(0, Number(bytesPerSecond) || 0)
-    const units = ["B", "K", "M", "G", "T", "P"]
-    let index = 0
-    while (numeric >= 1024 && index < units.length - 1) {
-      numeric /= 1024
-      index += 1
-    }
+    return formatScaled(bytesPerSecond, 10) + "/s"
+  }
 
-    const rounded = numeric >= 10 || index === 0
-      ? Math.round(numeric).toString()
-      : (Math.round(numeric * 10) / 10).toFixed(1).replace(/\.0$/, "")
-    return rounded.replace(".", ",") + units[index] + "/s"
+  function formatPercent(value) {
+    return Commons.I18n.formatNumber(clamp(Math.round(Number(value) || 0), 0, 100), 0) + "%"
+  }
+
+  function formatTemp(value) {
+    const numeric = Math.round(Number(value) || 0)
+    return numeric > 0 ? Commons.I18n.formatNumber(numeric, 0) + "°C" : "—"
   }
 
   function refresh() {
@@ -135,6 +144,17 @@ BarWidget {
     gpuIdleStreak = ({})
     prevNetCounters = ({})
     netSustainedSamples = ({})
+  }
+
+  function terminateCollector() {
+    processDeadlineTimer.stop()
+    pendingStatsLines = []
+    pendingStatsBytes = 0
+    if (statsProcess.running) {
+      statsProcess.signal(15)
+      statsProcess.running = false
+      processKillTimer.restart()
+    }
   }
 
   function stopCollector() {
@@ -392,6 +412,7 @@ BarWidget {
   Process {
     id: statsProcess
     command: ["bash", root.collectorPath]
+    environment: ({ LC_ALL: "C" })
     stdout: SplitParser {
       onRead: function(line) {
         if (root.statsStreamFailed || root.statsTimedOut) return
@@ -400,10 +421,7 @@ BarWidget {
             || root.pendingStatsLines.length >= root.maxStatsLines
             || root.pendingStatsBytes + text.length > root.maxStatsBytes) {
           root.statsStreamFailed = true
-          root.pendingStatsLines = []
-          root.pendingStatsBytes = 0
-          statsProcess.signal(15)
-          statsProcess.running = false
+          root.terminateCollector()
           return
         }
         root.pendingStatsLines.push(text)
@@ -431,11 +449,7 @@ BarWidget {
     onTriggered: {
       if (!statsProcess.running) return
       root.statsTimedOut = true
-      root.pendingStatsLines = []
-      root.pendingStatsBytes = 0
-      statsProcess.signal(15)
-      statsProcess.running = false
-      processKillTimer.restart()
+      root.terminateCollector()
     }
   }
 
@@ -479,7 +493,7 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "󰍛"
-    tooltipText: "System Monitor"
+    tooltipText: strings.t("tooltip")
 
     onTooltipHoveredChanged: {
       if (tooltipHovered) {
@@ -533,7 +547,7 @@ BarWidget {
         Text {
           width: parent.width
           textFormat: Text.PlainText
-          text: "SYSTEM MONITOR"
+          text: strings.t("title")
           color: root.contentForeground
           horizontalAlignment: Text.AlignHCenter
           font.family: root.contentFontFamily
@@ -543,24 +557,24 @@ BarWidget {
 
         MetricRow {
           icon: "󰍛"
-          label: "CPU:"
-          primaryValue: root.cpuUsage + "% |"
-          detailValue: root.cpuTemperature > 0 ? root.cpuTemperature + "°C" : "—"
+          label: strings.t("label.cpu")
+          primaryValue: root.formatPercent(root.cpuUsage) + " |"
+          detailValue: root.formatTemp(root.cpuTemperature)
           percent: root.cpuUsage
         }
 
         MetricRow {
           icon: "󰘚"
-          label: "MEM:"
-          primaryValue: root.memoryUsage + "% |"
+          label: strings.t("label.mem")
+          primaryValue: root.formatPercent(root.memoryUsage) + " |"
           detailValue: root.formatBytes(root.memoryUsedBytes) + "/" + root.formatBytes(root.memoryTotalBytes)
           percent: root.memoryUsage
         }
 
         MetricRow {
           icon: "󰋊"
-          label: "DISK:"
-          primaryValue: root.diskUsage + "% |"
+          label: strings.t("label.disk")
+          primaryValue: root.formatPercent(root.diskUsage) + " |"
           detailValue: root.formatBytes(root.diskUsedBytes) + "/" + root.formatBytes(root.diskTotalBytes)
           percent: root.diskUsage
         }
@@ -568,7 +582,7 @@ BarWidget {
         // Unified GPU row: single GPU, or hybrid system with only one GPU in use
         GpuRow {
           visible: root.gpus.length > 0 && !root.splitGpus
-          label: "GPU:"
+          label: strings.t("label.gpu")
           usage: root.unifiedGpu ? root.unifiedGpu.usage : -1
           temperature: root.unifiedGpu ? root.unifiedGpu.temperature : 0
           gpuEntries: root.gpus
@@ -582,7 +596,7 @@ BarWidget {
           GpuRow {
             required property var modelData
             required property int index
-            label: "GPU-" + (index + 1) + ":"
+            label: strings.t("label.gpuIndexed").arg(Commons.I18n.formatNumber(index + 1, 0))
             usage: modelData ? modelData.usage : -1
             temperature: modelData ? modelData.temperature : 0
             gpuEntries: modelData ? [modelData] : []
@@ -624,7 +638,7 @@ BarWidget {
         font.pixelSize: Style.font.body
       }
       Text {
-        width: Style.space(52)
+        width: root.baseLabelColWidth
         textFormat: Text.PlainText
         text: metric.label
         color: root.contentForeground
@@ -648,7 +662,7 @@ BarWidget {
         }
       }
       Text {
-        width: parent.width - Style.space(118)
+        width: parent.width - root.baseLabelColWidth - Style.space(66)
         textFormat: Text.PlainText
         text: metric.detailValue
         color: root.contentForeground
@@ -680,7 +694,7 @@ BarWidget {
     property int temperature: 0
     property var gpuEntries: []
     property string activeId: ""
-    readonly property real labelColWidth: label.length > 5 ? Style.space(58) : Style.space(52)
+    readonly property real labelColWidth: label.length > 5 ? Math.max(root.baseLabelColWidth, Style.space(58)) : root.baseLabelColWidth
     width: parent ? parent.width : 0
     spacing: Style.space(4)
 
@@ -711,7 +725,7 @@ BarWidget {
           id: gpuPrimaryText
           width: Style.space(44)
           textFormat: Text.PlainText
-          text: (gpuMetric.usage >= 0 ? gpuMetric.usage + "%" : "—") + " |"
+          text: (gpuMetric.usage >= 0 ? root.formatPercent(gpuMetric.usage) : "—") + " |"
           color: root.contentForeground
           horizontalAlignment: Text.AlignRight
           font.family: root.contentFontFamily
@@ -721,7 +735,7 @@ BarWidget {
       Text {
         width: parent.width - gpuMetric.labelColWidth - Style.space(66)
         textFormat: Text.PlainText
-        text: gpuMetric.temperature > 0 ? gpuMetric.temperature + "°C" : "—"
+        text: root.formatTemp(gpuMetric.temperature)
         color: root.contentForeground
         elide: Text.ElideRight
         font.family: root.contentFontFamily
@@ -793,7 +807,7 @@ BarWidget {
     readonly property string linkIcon: !link ? "󰲝"
       : (link.kind === "wifi" ? "󰖩" : (link.kind === "eth" ? "󰈀" : "󰲝"))
     readonly property string linkLabel: link && link.label ? (link.label + ":") : "NET:"
-    readonly property real labelColWidth: linkLabel.length > 5 ? Style.space(62) : Style.space(52)
+    readonly property real labelColWidth: linkLabel.length > 5 ? Math.max(root.baseLabelColWidth, Style.space(62)) : root.baseLabelColWidth
     readonly property bool activeBar: !!(link && link.downloadActive)
     readonly property int linkUsage: link ? root.clamp(link.usage, 0, 100) : 0
     readonly property real downRate: link ? link.downloadRate : 0
@@ -821,7 +835,7 @@ BarWidget {
       Text {
         width: parent.width - networkMetric.labelColWidth - Style.space(18)
         textFormat: Text.PlainText
-        text: (networkMetric.activeBar && networkMetric.linkUsage > 0 ? networkMetric.linkUsage + "% - " : "")
+        text: (networkMetric.activeBar && networkMetric.linkUsage > 0 ? root.formatPercent(networkMetric.linkUsage) + " - " : "")
           + root.formatRate(networkMetric.downRate) + " ▼ | ▲ " + root.formatRate(networkMetric.upRate)
         color: root.contentForeground
         elide: Text.ElideRight

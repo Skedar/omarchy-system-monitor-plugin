@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 
+export LC_ALL=C
 set -u
 shopt -s nullglob
+
+trim_ws() {
+  printf '%s' "${1//[[:space:]]/}"
+}
 
 HAS_TIMEOUT=0
 command -v timeout >/dev/null 2>&1 && HAS_TIMEOUT=1
@@ -42,6 +47,7 @@ for hwmon in /sys/class/hwmon/hwmon*; do
   for input in "$hwmon"/temp*_input; do
     [ -r "$input" ] || continue
     IFS= read -r val < "$input"
+    val=$(trim_ws "$val")
     case "$val" in *[!0-9]*|'') continue ;; esac
     if [ "$val" -le 0 ] || [ "$val" -ge 150000 ]; then continue; fi
 
@@ -82,6 +88,7 @@ if [ "$cpu_temp_raw" -le 0 ]; then
         input="${lbl_file%_label}_input"
         if [ -r "$input" ]; then
           IFS= read -r val < "$input"
+          val=$(trim_ws "$val")
           case "$val" in *[!0-9]*|'') ;; *)
             if [ "$val" -gt 0 ] && [ "$val" -lt 150000 ]; then cpu_temp_raw=$val; fi
           ;; esac
@@ -101,6 +108,7 @@ if [ "$cpu_temp_raw" -le 0 ]; then
       IFS= read -r ztype < "$zone/type"
       [ "$ztype" = "$tz_type" ] || continue
       IFS= read -r val < "$zone/temp"
+      val=$(trim_ws "$val")
       case "$val" in *[!0-9]*|'') continue ;; esac
       if [ "$val" -gt 0 ] && [ "$val" -lt 150000 ]; then
         cpu_temp_raw=$val
@@ -336,11 +344,13 @@ for card_id in "${gpu_cards[@]}"; do
     else
       if [ -r "$card/device/gpu_busy_percent" ]; then
         IFS= read -r busy_val < "$card/device/gpu_busy_percent"
+        busy_val=$(trim_ws "$busy_val")
         case "$busy_val" in *[!0-9]*|'') ;; *) gusage=$busy_val ;; esac
       fi
       for hwmon in "$card"/device/hwmon/hwmon*; do
         if [ -r "$hwmon/temp1_input" ]; then
           IFS= read -r tval < "$hwmon/temp1_input"
+          tval=$(trim_ws "$tval")
           case "$tval" in *[!0-9]*|'') ;; *)
             if [ "$tval" -gt 0 ] && [ "$tval" -lt 150000 ]; then
               gtemp=$(((tval + 500) / 1000))
@@ -359,11 +369,19 @@ for card_id in "${gpu_cards[@]}"; do
       powered=0
       has_app=0
     else
+      # i915 exposes gt/gt0/rc6_residency_ms or gt0/rc6_residency_ms;
+      # xe exposes device/tile0/gt0/gtidle/idle_residency_ms.
+      rc6_file=""
       if [ -r "$card/gt/gt0/rc6_residency_ms" ]; then
-        IFS= read -r rc6_val < "$card/gt/gt0/rc6_residency_ms"
-        case "$rc6_val" in *[!0-9]*|'') ;; *) rc6_ms=$rc6_val ;; esac
+        rc6_file="$card/gt/gt0/rc6_residency_ms"
       elif [ -r "$card/gt0/rc6_residency_ms" ]; then
-        IFS= read -r rc6_val < "$card/gt0/rc6_residency_ms"
+        rc6_file="$card/gt0/rc6_residency_ms"
+      elif [ -r "$card/device/tile0/gt0/gtidle/idle_residency_ms" ]; then
+        rc6_file="$card/device/tile0/gt0/gtidle/idle_residency_ms"
+      fi
+      if [ -n "$rc6_file" ]; then
+        IFS= read -r rc6_val < "$rc6_file"
+        rc6_val=$(trim_ws "$rc6_val")
         case "$rc6_val" in *[!0-9]*|'') ;; *) rc6_ms=$rc6_val ;; esac
       fi
       # i915 exposes temp1_input; xe exposes temp2_input
@@ -374,6 +392,7 @@ for card_id in "${gpu_cards[@]}"; do
         fi
         if [ -n "$tfile" ]; then
           IFS= read -r tval < "$tfile"
+          tval=$(trim_ws "$tval")
           case "$tval" in *[!0-9]*|'') ;; *)
             if [ "$tval" -gt 0 ] && [ "$tval" -lt 150000 ]; then
               gtemp=$(((tval + 500) / 1000))
@@ -397,7 +416,7 @@ if [ "${#gpu_lines[@]}" -gt 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Active Network Links (only UP + carrier + global IP; ETH0..N / WIFI1..N)
+# Active Network Links (only UP + carrier + global IP; ETH/WIFI or ETH-1/WIFI-1)
 # ---------------------------------------------------------------------------
 declare -A default_rank=()
 rank_counter=1
@@ -478,6 +497,8 @@ if [ "${#net_candidates[@]}" -gt 0 ]; then
     tx=0
     [ -r "$net_dir/statistics/rx_bytes" ] && IFS= read -r rx < "$net_dir/statistics/rx_bytes"
     [ -r "$net_dir/statistics/tx_bytes" ] && IFS= read -r tx < "$net_dir/statistics/tx_bytes"
+    rx=$(trim_ws "$rx")
+    tx=$(trim_ws "$tx")
     case "$rx" in *[!0-9]*|'') rx=0 ;; esac
     case "$tx" in *[!0-9]*|'') tx=0 ;; esac
 
@@ -485,6 +506,7 @@ if [ "${#net_candidates[@]}" -gt 0 ]; then
     if [ "$nkind" = "wifi" ]; then
       if command -v iw >/dev/null 2>&1; then
         speed_mbps=$(run_bounded 1 iw dev "$dev" link 2>/dev/null | awk '/rx bitrate:/ { printf "%d", $3 + 0.5; exit }')
+        speed_mbps=$(trim_ws "$speed_mbps")
         case "$speed_mbps" in *[!0-9]*|'') speed_mbps=0 ;; esac
       fi
       if [ "$wifi_total" -gt 1 ]; then
@@ -496,6 +518,7 @@ if [ "${#net_candidates[@]}" -gt 0 ]; then
     elif [ "$nkind" = "eth" ]; then
       if [ -r "$net_dir/speed" ]; then
         IFS= read -r raw_speed < "$net_dir/speed"
+        raw_speed=$(trim_ws "$raw_speed")
         case "$raw_speed" in *[!0-9]*|'') raw_speed=0 ;; *) speed_mbps=$raw_speed ;; esac
       fi
       if [ "$eth_total" -gt 1 ]; then

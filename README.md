@@ -46,7 +46,7 @@ omarchy plugin remove io.github.skedar.simple-system-monitor
 - Displays live rounded transfer rates (`▼` download, `▲` upload) and a link-utilization activity bar during sustained downloads (>= 512 KiB/s), using real link speeds from sysfs (Ethernet) and `iw` (Wi-Fi).
 - Left-click the icon or balloon to open `btop` in Omarchy's floating, centered terminal window.
 - Right-click anywhere in the balloon to close it immediately.
-- Works on horizontal and vertical Omarchy bars and follows the active Omarchy theme automatically.
+- Works on horizontal and vertical Omarchy bars, follows the active Omarchy theme automatically, and adapts labels and number formatting to the active Omarchy language (`en`, `pt-BR`, `pt`).
 
 ## Compatibility and Deps
 
