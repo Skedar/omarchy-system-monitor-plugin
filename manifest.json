@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.skedar.simple-system-monitor",
   "name": "Simple System Monitor",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "author": "Skedar",
   "license": "MIT",
   "description": "CPU, memory, disk, network, temperature, and GPU status in the Omarchy bar.",

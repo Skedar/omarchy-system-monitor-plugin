@@ -6,6 +6,7 @@ few optional hardware probes (lspci, nvidia-smi, ip, iw) with strict timeouts
 and stdout byte caps. Standard library only.
 """
 
+import ctypes
 import glob
 import os
 import re
@@ -17,6 +18,12 @@ import sys
 import time
 
 ENV_C = {**os.environ, "LC_ALL": "C"}
+PR_SET_PDEATHSIG = 1
+_LIBC = None
+try:
+    _LIBC = ctypes.CDLL("libc.so.6", use_errno=False)
+except OSError:
+    _LIBC = None
 VENDOR_MAP = {
     "0x8086": ("intel", "Intel", 1),
     "0x1002": ("amd", "AMD", 2),
@@ -45,10 +52,25 @@ def sanitize_field(value, max_len=64):
     return cleaned[:max_len]
 
 
+def _make_pdeathsig_preexec(parent_pid):
+    """Ensure a child probe dies with SIGKILL if the collector dies unexpectedly."""
+    def _preexec():
+        if _LIBC is not None:
+            try:
+                _LIBC.prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
+            except Exception:
+                pass
+        if os.getppid() != parent_pid:
+            os._exit(1)
+    return _preexec
+
+
 def run_cmd(argv, timeout_sec=1.0, max_bytes=16384):
-    """Run an external command with hard timeout, process-group kill, and byte cap."""
+    """Run an external probe inside the outer supervisor's process group with
+    per-probe timeout, stdout byte cap, and Linux PR_SET_PDEATHSIG cleanup."""
     if not argv or shutil.which(argv[0]) is None:
         return ""
+    parent_pid = os.getpid()
     try:
         proc = subprocess.Popen(
             argv,
@@ -57,7 +79,7 @@ def run_cmd(argv, timeout_sec=1.0, max_bytes=16384):
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=ENV_C,
-            start_new_session=True,
+            preexec_fn=_make_pdeathsig_preexec(parent_pid),
         )
     except OSError:
         return ""
@@ -70,14 +92,11 @@ def run_cmd(argv, timeout_sec=1.0, max_bytes=16384):
     buf = bytearray()
     overflow = False
 
-    def kill_group():
+    def kill_probe():
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            proc.kill()
         except OSError:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            pass
 
     try:
         remaining = max_bytes + 1
@@ -85,7 +104,7 @@ def run_cmd(argv, timeout_sec=1.0, max_bytes=16384):
         while not eof:
             rem_sec = deadline - time.monotonic()
             if rem_sec <= 0:
-                kill_group()
+                kill_probe()
                 proc.wait()
                 return ""
             events = selector.select(timeout=min(rem_sec, 0.05))
@@ -113,21 +132,21 @@ def run_cmd(argv, timeout_sec=1.0, max_bytes=16384):
                     remaining -= len(chunk)
                     if len(buf) > max_bytes:
                         overflow = True
-                        kill_group()
+                        kill_probe()
                         proc.wait()
                         return ""
             except BlockingIOError:
                 pass
 
         if overflow or len(buf) > max_bytes:
-            kill_group()
+            kill_probe()
             proc.wait()
             return ""
 
         while proc.poll() is None:
             rem_sec = deadline - time.monotonic()
             if rem_sec <= 0:
-                kill_group()
+                kill_probe()
                 proc.wait()
                 return ""
             time.sleep(min(rem_sec, 0.01))
@@ -145,7 +164,7 @@ def run_cmd(argv, timeout_sec=1.0, max_bytes=16384):
         except Exception:
             pass
         if proc.poll() is None:
-            kill_group()
+            kill_probe()
             try:
                 proc.wait(timeout=0.5)
             except Exception:

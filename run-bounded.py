@@ -15,12 +15,20 @@ and supervises the child process group with a hard wall-clock deadline:
   on any failure, emits zero bytes on stdout so QML retains its last valid stats.
 """
 
+import ctypes
 import os
 import selectors
 import signal
 import subprocess
 import sys
 import time
+
+PR_SET_PDEATHSIG = 1
+_LIBC = None
+try:
+    _LIBC = ctypes.CDLL("libc.so.6", use_errno=False)
+except OSError:
+    _LIBC = None
 
 EXIT_ARGS = 64
 EXIT_INTERNAL = 70
@@ -90,6 +98,21 @@ def parse_positive_int(raw, maximum):
     return val
 
 
+def _make_child_preexec(parent_pid):
+    """Start a new session for process-group cleanup AND die if the supervisor dies."""
+    def _preexec():
+        os.setsid()
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, HANDLED_SIGNALS)
+        if _LIBC is not None:
+            try:
+                _LIBC.prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
+            except Exception:
+                pass
+        if os.getppid() != parent_pid:
+            os._exit(1)
+    return _preexec
+
+
 def main(argv):
     global _child
 
@@ -103,6 +126,7 @@ def main(argv):
 
     command = argv[3:]
     deadline = time.monotonic() + (deadline_ms / 1000.0)
+    parent_pid = os.getpid()
 
     previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, HANDLED_SIGNALS)
     try:
@@ -113,7 +137,7 @@ def main(argv):
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                start_new_session=True,
+                preexec_fn=_make_child_preexec(parent_pid),
             )
         except FileNotFoundError:
             return EXIT_NOT_FOUND

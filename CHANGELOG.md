@@ -2,6 +2,12 @@
 
 All notable changes to **Simple System Monitor** (`io.github.skedar.simple-system-monitor`) are documented in this file.
 
+## [2.0.4] - 2026-12-29
+
+### Fixed
+- Removed `start_new_session=True` from `collect-stats.py`'s `run_cmd` so optional hardware probes (`lspci`, `nvidia-smi`, `ip`, `iw`) remain in `run-bounded.py`'s process group and are killed together with the collector on timeout, overflow, or cancellation.
+- Added Linux `PR_SET_PDEATHSIG(SIGKILL)` (with post-`prctl` parent-PID verification) to both `run-bounded.py` and `collect-stats.py` so active probes terminate immediately even if their parent process dies unexpectedly.
+
 ## [2.0.3] - 2026-12-29
 
 ### Fixed
